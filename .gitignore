@@ -1,0 +1,12 @@
+.env
+*.log
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+auth.json
+history.jsonl
+sessions/
+node_modules/
+.DS_Store
+Thumbs.db
+
