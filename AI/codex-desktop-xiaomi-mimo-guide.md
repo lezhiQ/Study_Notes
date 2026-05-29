@@ -43,15 +43,14 @@ mimo-v2.5-pro
 mimo-v2.5
 ```
 
-> 更新：`mimo-v2-pro` 和 `mimo-v2-omni` 已经下线，不建议再写入配置或文档示例。
+> 注意：代理脚本 `responses-proxy.mjs` 中的 MODELS 列表也需要同步更新，去掉已下线的模型，避免 Codex 请求到不存在的模型名时报错。
 
-TTS 模型不适合作为 Codex 的代码任务默认模型：
+TTS 模型不适合作为 Codex 的代码任务默认模型（仅作了解）：
 
 ```text
 mimo-v2.5-tts
 mimo-v2.5-tts-voiceclone
 mimo-v2.5-tts-voicedesign
-mimo-v2-tts
 ```
 
 ## 工作原理
@@ -310,6 +309,77 @@ Invoke-RestMethod -Uri http://127.0.0.1:13000/v1/models -Method Get
 }
 ```
 
+### 代理开机自启
+
+每次手动启动代理太麻烦。把它加入 Windows 开机启动文件夹：
+
+1. 按 `Win+R`，输入 `shell:startup`，回车
+2. 把 `start-proxy.bat` 复制到打开的文件夹里
+
+也可以新建一个 bat 文件放在那里：
+
+```bat
+@echo off
+cd /d C:\Users\<你的用户名>\.codex
+start "MiMo Responses Proxy" /min node responses-proxy.mjs
+```
+
+开机后代理会自动在后台运行，不需要手动操作。
+
+### auth.json 配置
+
+使用代理后，`auth.json` 中的 API Key 不需要填真实的 Key，设为：
+
+```json
+{
+  "OPENAI_API_KEY": "PROXY_MANAGED"
+}
+```
+
+这是因为代理脚本自己从环境变量 `MIMO_API_KEY` 读取真实的 Key，Codex 发到代理的请求携带的 Key 会被忽略。如果之前填了真实 Key，改成 `PROXY_MANAGED` 即可。
+
+## 方案 B：用 CC Switch 管理（推荐）
+
+上面是手动配置的方式。如果你同时使用多个 AI 编程工具（Claude Code、Codex、Gemini CLI 等），推荐使用 [CC Switch](https://github.com/farion1231/cc-switch) 统一管理。
+
+### CC Switch 是什么
+
+CC Switch 是一个开源的跨平台桌面应用，可以一键切换 AI 供应商，支持 50+ 内置预设。你不需要手动改 `config.toml`、`auth.json` 等配置文件，点点鼠标就能切换模型。
+
+### 配置步骤
+
+1. 安装 CC Switch（[下载地址](https://github.com/farion1231/cc-switch/releases)）
+2. 确保代理脚本正在运行（端口 13000）
+3. 打开 CC Switch，切换到 **Codex** 标签页
+4. 点右上角 **+** → 选择**自定义配置**（不要选官方预设）
+5. 填写：
+
+| 字段 | 填写内容 |
+|------|---------|
+| 供应商名称 | 小米 MiMo |
+| API 请求地址 | `http://127.0.0.1:13000/v1` |
+| API Key | 你的 `tp-xxx...` |
+
+> 注意：API 地址填的是**本地代理**的地址，不是小米官方地址。CC Switch 会自动帮你改好 `config.toml` 和 `auth.json`。
+
+6. 保存后，在供应商列表里选中它，点「启用」
+7. 重启 Codex Desktop 测试
+
+### CC Switch 的代理 vs 本方案的代理
+
+CC Switch 自身也内置了一个本地代理（默认端口 15721），但它目前（v3.15.0）**不支持** Codex 的 Responses API → Chat Completions 协议转换。如果你直接通过 CC Switch 代理连接小米 API，请求会被原样转发到 `/v1/responses`，小米不支持这个端点，会返回 404。
+
+所以目前的最佳实践是：**CC Switch 用来管理供应商配置，`responses-proxy.mjs` 用来做协议转换**。两者配合使用。
+
+```
+Codex → CC Switch 代理 (15721) → responses-proxy.mjs (13000) → 小米 MiMo
+
+或者（更简单）：
+Codex → responses-proxy.mjs (13000) → 小米 MiMo
+```
+
+如果你选择直接让 Codex 连到 13000 端口（如本文前面的配置方式），CC Switch 仍然可以帮你管理其他工具（如 Claude Code）的供应商。
+
 ## 成功后的现象
 
 Codex Desktop 底部模型选择处会显示类似：
@@ -369,3 +439,31 @@ Codex Desktop 做壳
 ```
 
 跑通以后，你就可以在 Codex Desktop 里使用小米 MiMo 模型进行代码任务，同时保留 Codex 的工具生态和桌面交互体验。
+
+## 常见报错排查
+
+| 报错信息 | 原因 | 解法 |
+|---------|------|------|
+| `stream disconnected before completion` | 代理没有发出 `response.completed` 事件 | 检查代理脚本是否正常运行，确认 `sendResponseStream` 函数末尾有 `writeSse(res, "response.completed", ...)` |
+| `404 Not Found` | Codex 的请求直接打到了小米 API，跳过了代理 | 检查 `config.toml` 中 `base_url` 是否指向 `127.0.0.1:13000` 而不是小米地址 |
+| 代理返回 `MiMo upstream 400` | 模型名不匹配或请求参数不合法 | 确认 `model` 字段是 `mimo-v2.5-pro` 等有效模型名，检查小米 API Key 是否有效 |
+| 中文乱码 | SSE 响应头缺少 `charset=utf-8` | 确认代理脚本中 `Content-Type` 包含 `charset=utf-8` |
+| 工具调用无响应 | 工具调用格式转换有误 | 对比坑 2 中的格式，确认代理正确包裹了 `function` 字段 |
+| `Missing MIMO_API_KEY` | 环境变量未设置 | 运行 `setx MIMO_API_KEY tp-你的key`，然后**重新打开终端** |
+| 代理启动后 Codex 无变化 | Codex 缓存了旧配置 | 退出 Codex Desktop 后重新打开 |
+
+## 未来展望
+
+CC Switch [已在 main 分支合入](https://github.com/farion1231/cc-switch/pull/2659) "Codex Chat Completions Routing" 功能，预计在 v3.16.0 或后续版本发布。届时：
+
+- CC Switch 内置代理将原生支持 Codex 的 Responses → Chat Completions 协议转换
+- 你只需要在 CC Switch 中给 Codex MiMo 供应商设置 `api_format = "chat_completions"`，然后开启代理接管
+- 不再需要单独运行 `responses-proxy.mjs` 桥接脚本
+
+到时这套方案的架构会简化为：
+
+```
+Codex → CC Switch 代理 (15721) → 小米 MiMo
+```
+
+一步到位，无需额外进程。
