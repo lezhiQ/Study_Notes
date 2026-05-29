@@ -342,52 +342,6 @@ Xiaomi MiMo via local ...
 协议转换 = 本地代理
 ```
 
-## 适合上传 GitHub 吗
-
-适合，但一定要脱敏。
-
-可以上传：
-
-- 经验贴 Markdown
-- 脱敏后的 `responses-proxy.mjs`
-- 示例 `config.example.toml`
-- 示例 `start-proxy.example.bat`
-- 排错说明
-
-不要上传：
-
-- 真实 `MIMO_API_KEY`
-- 真实 token
-- 带 token 的截图
-- 个人机器完整配置
-- `C:\Users\你的真实用户名` 这种路径
-- Codex 的 `auth.json`
-- sqlite 日志、session 记录、历史对话
-
-推荐仓库结构：
-
-```text
-codex-mimo-proxy/
-  README.md
-  responses-proxy.mjs
-  config.example.toml
-  start-proxy.example.bat
-  .gitignore
-```
-
-`.gitignore` 至少写：
-
-```gitignore
-.env
-*.log
-*.sqlite
-*.sqlite-shm
-*.sqlite-wal
-auth.json
-sessions/
-history.jsonl
-```
-
 ## 我们从这次成功里学到了什么
 
 第一，**OpenAI-compatible 不等于完全兼容 Codex Agent**。聊天接口兼容只是第一步，真正难的是工具调用和流式事件。
